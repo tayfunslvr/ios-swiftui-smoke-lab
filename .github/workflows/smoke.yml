@@ -1,0 +1,46 @@
+name: SwiftUI macOS smoke test
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Smoke/**'
+      - 'SmokeUITests/**'
+      - 'Smoke.xcodeproj/**'
+      - 'scripts/**'
+      - '.github/workflows/smoke.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: swiftui-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    # Safety gate: never use this workflow in a private repository or a pull request.
+    if: github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify environment, build and run tests
+        shell: bash
+        run: bash scripts/run-smoke.sh
+      # No Actions cache, artifact storage, secrets, private dependencies, or paid runners.
+      - name: Publish generic smoke test outputs as a public prerelease
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            output/Smoke-device-unsigned.ipa output/Smoke-simulator.app.zip \
+            output/Smoke.xcresult.zip output/simulator.png output/SHA256SUMS.txt \
+            output/environment.txt output/test-summary.json output/device-platform.txt \
+            output/simulator-platform.txt \
+            --target "$GITHUB_SHA" --title "SwiftUI smoke test ${GITHUB_RUN_ID}" \
+            --notes "Generic sample. Unsigned iphoneos IPA requires local development signing. Simulator app cannot be installed on a physical device." --prerelease
